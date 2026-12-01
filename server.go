@@ -149,7 +149,15 @@ func (s *Server) dataLoop(ctx context.Context) {
 			continue
 		}
 		result, report, sendErr := s.service.Send(datagram)
-		s.writeReply(s.dataConn, remote, map[string]any{"kind": "data", "plan_generation": plan.Generation, "result": result, "gaps": report.Gaps, "error": errorText(sendErr)})
+		s.writeReply(s.dataConn, remote, map[string]any{
+			"kind": "data", "ingress": s.service.IngressName(), "producer": datagram.ProducerIdentity(),
+			"plan_generation": plan.Generation, "result": result, "gaps": report.Gaps,
+			"cross_ingress": report.CrossIngress, "crossIngress": report.CrossIngress,
+			"cross_delivered": report.CrossDelivered, "peer_delivered": report.PeerDelivered,
+			"overlap": report.CrossIngress, "suppressed": report.Suppressed, "duplicates": report.Duplicates,
+			"delivered": report.Delivered, "expected": report.Expected,
+			"missing": report.Missing, "missing_delivery": report.Missing, "error": errorText(sendErr),
+		})
 	}
 }
 

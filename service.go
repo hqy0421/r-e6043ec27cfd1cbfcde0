@@ -27,12 +27,52 @@ type Service struct {
 	Ledger       *monitor.Ledger
 	defaultLease time.Duration
 	replay       *control.ReplayGuard
+
+	// Overlap is the shared cross-ingress switchover dedup guard used by this
+	// service's forward engine. When two Service instances act as the two
+	// ingress points, pass the same *forward.OverlapGuard in ServiceConfig so
+	// common recipients are suppressed across entries within the window.
+	Overlap *forward.OverlapGuard
+	// OverlapGuard is a vocabulary-alias mirror of Overlap.
+	OverlapGuard *forward.OverlapGuard
+	// Ingress is this service's entry-point name used in overlap evidence.
+	Ingress string
+	// IngressID is a vocabulary-alias mirror of Ingress.
+	IngressID string
+}
+
+// IngressName returns the service's ingress name, honoring the IngressID
+// alias when Ingress is empty.
+func (s *Service) IngressName() string {
+	if s.Ingress != "" {
+		return s.Ingress
+	}
+	return s.IngressID
 }
 
 type ServiceConfig struct {
 	Clock queries.Clock
 	Query queries.Config
 	Sink  forward.Sink
+
+	// Overlap is the shared cross-ingress overlap guard. When two ingress
+	// services participate in an upstream switchover they must share the same
+	// guard instance. If nil but OverlapWindow/DedupWindow is positive, a
+	// private guard is created for this service.
+	Overlap *forward.OverlapGuard
+	// OverlapDedup / OverlapGuard are vocabulary aliases for Overlap.
+	OverlapDedup *forward.OverlapGuard
+	OverlapGuard *forward.OverlapGuard
+	// OverlapWindow configures the overlap window for a guard created by the
+	// service. Ignored when an explicit shared Overlap is supplied.
+	OverlapWindow time.Duration
+	// DedupWindow is an alias for OverlapWindow.
+	DedupWindow time.Duration
+	// Ingress names this service's data entry for receipts and reconciliation
+	// evidence. IngressID/IngressName are aliases.
+	Ingress     string
+	IngressID   string
+	IngressName string
 }
 
 func New(config ServiceConfig) (*Service, error) {
@@ -55,11 +95,37 @@ func New(config ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	ingress := config.Ingress
+	if ingress == "" {
+		ingress = config.IngressID
+	}
+	if ingress == "" {
+		ingress = config.IngressName
+	}
+	guard := config.Overlap
+	if guard == nil {
+		guard = config.OverlapDedup
+	}
+	if guard == nil {
+		guard = config.OverlapGuard
+	}
+	if guard == nil {
+		window := config.OverlapWindow
+		if window <= 0 {
+			window = config.DedupWindow
+		}
+		if window > 0 {
+			guard = forward.NewOverlapGuardWithClock(window, config.Clock.Now)
+		}
+	}
+	if guard != nil {
+		engine.SetOverlap(guard, ingress)
+	}
 	replay, err := control.NewReplayGuard(64)
 	if err != nil {
 		return nil, err
 	}
-	service := &Service{clock: config.Clock, Listeners: table, Filters: filters.NewEngine(), Queries: scheduler, Plans: plans, Forward: engine, Monitor: monitor.New(config.Clock.Now), Ledger: monitor.NewLedger(4096), defaultLease: config.Query.DefaultLease, replay: replay}
+	service := &Service{clock: config.Clock, Listeners: table, Filters: filters.NewEngine(), Queries: scheduler, Plans: plans, Forward: engine, Monitor: monitor.New(config.Clock.Now), Ledger: monitor.NewLedger(4096), defaultLease: config.Query.DefaultLease, replay: replay, Overlap: guard, OverlapGuard: guard, Ingress: ingress, IngressID: ingress}
 	return service, nil
 }
 

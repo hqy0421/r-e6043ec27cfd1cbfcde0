@@ -34,6 +34,10 @@ func main() {
 		if err := demo(os.Args[2:]); err != nil {
 			log.Fatal(err)
 		}
+	case "overlap-demo":
+		if err := overlapDemo(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
 	case "decode":
 		if err := decode(os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -45,7 +49,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: groupferry serve [options] | groupferry demo [-json] | groupferry decode <frame.bin>")
+	fmt.Fprintln(os.Stderr, "usage: groupferry serve [options] | groupferry demo [-json] | groupferry overlap-demo [-json] [-window d] [-advance d] | groupferry decode <frame.bin>")
 }
 
 func serve(args []string) error {
